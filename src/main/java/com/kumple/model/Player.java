@@ -30,6 +30,11 @@ public class Player {
     @Column(nullable = false)
     private Instant joinedAt;
 
+    // Players who leave during a game stay in the database (answers and scores reference them)
+    // but are hidden from Room.getPlayers().
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
+    private boolean departed = false;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "room_id", nullable = false)
     private Room room;
@@ -55,4 +60,6 @@ public class Player {
     public String getAvatarColor() { return avatarColor; }
     public Instant getJoinedAt() { return joinedAt; }
     public Room getRoom() { return room; }
+    public boolean isDeparted() { return departed; }
+    public void markDeparted() { this.departed = true; }
 }

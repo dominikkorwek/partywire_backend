@@ -3,6 +3,7 @@ package com.kumple.controller;
 import com.kumple.dto.*;
 import com.kumple.model.Player;
 import com.kumple.model.Room;
+import com.kumple.service.GameService;
 import com.kumple.service.RoomService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,10 +18,12 @@ import java.util.Map;
 public class RoomController {
 
     private final RoomService roomService;
+    private final GameService gameService;
     private final SimpMessagingTemplate messagingTemplate;
 
-    public RoomController(RoomService roomService, SimpMessagingTemplate messagingTemplate) {
+    public RoomController(RoomService roomService, GameService gameService, SimpMessagingTemplate messagingTemplate) {
         this.roomService = roomService;
+        this.gameService = gameService;
         this.messagingTemplate = messagingTemplate;
     }
 
@@ -68,6 +71,14 @@ public class RoomController {
                     Map.of("event", "ROOM_CLOSED")
             );
             return ResponseEntity.ok(Map.of("message", "Pokój zamknięty (host wyszedł)"));
+        }
+
+        // The page sends /leave on pagehide/beforeunload, so this is the main path for a player closing the browser.
+        // Run the round logic here too (creator leaving skips the round, answerer counts as no answer).
+        GameStateResponse gameState = gameService.handlePlayerDisconnected(code, request.playerId());
+        if (gameState != null) {
+            messagingTemplate.convertAndSend("/topic/room/" + code.toUpperCase(), gameState);
+            return ResponseEntity.ok(Map.of("message", "Opuszczono pokój"));
         }
 
         return roomService.getRoom(code)

@@ -1,7 +1,11 @@
 package com.kumple.service;
 
 import com.kumple.model.Player;
+import com.kumple.model.Question;
 import com.kumple.model.Room;
+import com.kumple.model.enums.GameStatus;
+import com.kumple.repository.GameSessionRepository;
+import com.kumple.repository.QuestionRepository;
 import com.kumple.repository.RoomRepository;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -22,6 +26,8 @@ public class RoomService {
     private static final int DEFAULT_MAX_PLAYERS = 10;
 
     private final RoomRepository roomRepository;
+    private final GameSessionRepository gameSessionRepository;
+    private final QuestionRepository questionRepository;
     private final SecureRandom random = new SecureRandom();
 
     // WebSocket session tracking stays in-memory (ephemeral data)
@@ -78,8 +84,19 @@ public class RoomService {
     }
     public record DisconnectResult(String roomCode, String playerId, boolean roomClosed, Room room) {}
 
-    public RoomService(RoomRepository roomRepository) {
+    public RoomService(RoomRepository roomRepository, GameSessionRepository gameSessionRepository, QuestionRepository questionRepository) {
         this.roomRepository = roomRepository;
+        this.gameSessionRepository = gameSessionRepository;
+        this.questionRepository = questionRepository;
+    }
+
+    // Deleting a room cascades to its game session, which questions still reference (FK violation otherwise).
+    private void deleteRoom(Room room) {
+        if (room.getGameSession() != null) {
+            List<Question> questions = questionRepository.findByGameSessionId(room.getGameSession().getId());
+            questions.forEach(Question::detachFromGameSession);
+        }
+        roomRepository.delete(room);
     }
 
     @Transactional
@@ -88,7 +105,7 @@ public class RoomService {
             roomRepository.findByHostAuthSubject(hostAuthSubject).ifPresent(oldRoom -> {
                 sessionMap.values().removeIf(s -> s.roomCode().equalsIgnoreCase(oldRoom.getCode()));
                 presenceMap.entrySet().removeIf(e -> e.getValue().roomCode().equalsIgnoreCase(oldRoom.getCode()));
-                roomRepository.delete(oldRoom);
+                deleteRoom(oldRoom);
             });
         }
 
@@ -132,10 +149,19 @@ public class RoomService {
         Player player = room.findByPlayerId(playerId);
         if (player == null) return false;
 
+        // Once a game exists, answers and scores reference the player, so the row cannot be deleted.
+        // Hide the player instead; the round logic then treats them as absent.
+        if (gameStarted(code)) {
+            player.markDeparted();
+            presenceMap.remove(playerId);
+            roomRepository.save(room);
+            return false;
+        }
+
         if (player.isHost()) {
             sessionMap.values().removeIf(s -> s.roomCode().equalsIgnoreCase(code));
             presenceMap.entrySet().removeIf(e -> e.getValue().roomCode().equalsIgnoreCase(code));
-            roomRepository.delete(room);
+            deleteRoom(room);
             return true;
         }
 
@@ -145,6 +171,12 @@ public class RoomService {
         return false;
     }
 
+    private boolean gameStarted(String code) {
+        return gameSessionRepository.findByRoomCodeIgnoreCase(code)
+                .map(session -> session.getStatus() != GameStatus.LOBBY)
+                .orElse(false);
+    }
+
     @Transactional
     public void closeRoom(String code, String hostAuthSubject) {
         assertHost(code, hostAuthSubject);
@@ -152,7 +184,7 @@ public class RoomService {
                 .orElseThrow(() -> new IllegalArgumentException("Pokój o kodzie " + code + " nie istnieje"));
         sessionMap.values().removeIf(s -> s.roomCode().equalsIgnoreCase(code));
         presenceMap.entrySet().removeIf(e -> e.getValue().roomCode().equalsIgnoreCase(code));
-        roomRepository.delete(room);
+        deleteRoom(room);
     }
 
     public void registerSession(String sessionId, String roomCode, String playerId) {
@@ -248,13 +280,10 @@ public class RoomService {
             return Optional.empty();
         }
 
-        boolean roomClosed = leaveRoom(session.roomCode(), session.playerId());
-        if (roomClosed) {
-            return Optional.of(new DisconnectResult(session.roomCode(), session.playerId(), true, null));
-        }
-
-        return getRoom(session.roomCode())
-                .map(room -> new DisconnectResult(session.roomCode(), session.playerId(), false, room));
+        // Do not remove the player here: the lobby socket closes when the page moves to the game
+        // screen, and removing the player then deletes the room. Inactive players are evicted
+        // by the presence timeout (evictInactivePresences) instead.
+        return Optional.empty();
     }
 
     @Transactional(readOnly = true)

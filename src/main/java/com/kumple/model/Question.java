@@ -45,4 +45,7 @@ public class Question {
     public QuestionCategory getCategory() { return category; }
     public boolean isPredefined() { return predefined; }
     public GameSession getGameSession() { return gameSession; }
+
+    // Questions written during a game stay as content; only the link to the deleted game session is removed.
+    public void detachFromGameSession() { this.gameSession = null; }
 }

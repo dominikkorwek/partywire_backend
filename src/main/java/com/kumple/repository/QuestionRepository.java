@@ -15,4 +15,6 @@ public interface QuestionRepository extends JpaRepository<Question, Long> {
     List<Question> findByPredefinedTrueAndRoundType(RoundType roundType);
 
     List<Question> findByGameSessionAndRoundType(GameSession gameSession, RoundType roundType);
+
+    List<Question> findByGameSessionId(Long gameSessionId);
 }

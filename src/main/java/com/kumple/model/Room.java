@@ -45,7 +45,9 @@ public class Room {
     public String getCode() { return code; }
     public Instant getCreatedAt() { return createdAt; }
     public String getHostAuthSubject() { return hostAuthSubject; }
-    public List<Player> getPlayers() { return players; }
+    public List<Player> getPlayers() {
+        return players.stream().filter(p -> !p.isDeparted()).toList();
+    }
     public int getMaxPlayers() { return maxPlayers; }
     public GameSession getGameSession() { return gameSession; }
     public void setGameSession(GameSession gameSession) { this.gameSession = gameSession; }

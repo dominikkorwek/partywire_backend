@@ -77,6 +77,9 @@ public class GameService {
     public GameStateResponse startGame(String roomCode, String hostAuthSubject) {
         roomService.assertHost(roomCode, hostAuthSubject);
         GameSession session = getOrCreateLobbySession(roomCode);
+        if (session.getRoom().getPlayers().size() < 2) {
+            throw new IllegalStateException("Do rozpoczęcia gry potrzeba co najmniej 2 graczy");
+        }
         if (session.getStatus() == GameStatus.FINISHED) {
             session = resetFinishedSession(session);
         }
@@ -121,7 +124,18 @@ public class GameService {
     @Transactional
     public GameStateResponse handlePlayerDisconnected(String roomCode, String playerId) {
         GameSession session = gameSessionRepository.findByRoomCodeIgnoreCase(roomCode).orElse(null);
-        if (session == null || session.getStatus() != GameStatus.IN_PROGRESS || session.getCurrentRound() == null) {
+        if (session == null || session.getStatus() != GameStatus.IN_PROGRESS) {
+            return null;
+        }
+
+        // The player who left is already hidden from getPlayers(); with fewer than two left the game is over.
+        if (session.getRoom().getPlayers().size() < 2) {
+            session.setStatus(GameStatus.FINISHED);
+            gameSessionRepository.save(session);
+            return toState(session);
+        }
+
+        if (session.getCurrentRound() == null) {
             return null;
         }
 

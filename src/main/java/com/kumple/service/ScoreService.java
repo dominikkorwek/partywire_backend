@@ -36,6 +36,7 @@ public class ScoreService {
     public List<ScoreResponse> getRanking(GameSession session) {
         return scoreRepository.findByGameSessionIdOrderByPointsDesc(session.getId())
                 .stream()
+                .filter(score -> !score.getPlayer().isDeparted())
                 .map(ScoreResponse::from)
                 .toList();
     }
